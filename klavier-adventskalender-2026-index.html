@@ -1,0 +1,2294 @@
+<!DOCTYPE html>
+<html lang="de"><head><base href="https://391651390-atari-embeds.googleusercontent.com/embeds/928209f300890cc864ba5f6dbbfbf517/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.de.vzciufTF-eI.O%2Fd%3D1%2Frs%3DAHpOoo-yl67bEbI6f1oCzhmx_HIUir45Eg%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Klavier-Adventskalender 2026</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            display: ['Fraunces', 'Georgia', 'serif'],
+          },
+          colors: {
+            pine: {
+              950: '#071712',
+              900: '#0d261e',
+              800: '#14382c',
+            },
+            festive: {
+              red: '#b91c1c',
+              gold: '#eab308',
+              cream: '#fdfaf3',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #153b2e 0%, #091b15 55%, #050f0c 100%);
+      color: #fdfaf3;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      padding-top: var(--safe-top);
+    }
+
+    h1, h2, .font-display {
+      font-family: 'Fraunces', Georgia, serif;
+    }
+
+    /* Sanfte Schneeflocken-Dekoration ohne Performance-Last */
+    .snow-layer {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      opacity: 0.45;
+      background-image:
+        radial-gradient(2px 2px at 12% 18%, #ffffff 70%, transparent 72%),
+        radial-gradient(2.5px 2.5px at 34% 42%, #fef3c7 70%, transparent 72%),
+        radial-gradient(2px 2px at 63% 14%, #ffffff 70%, transparent 72%),
+        radial-gradient(3px 3px at 81% 56%, #ffffff 70%, transparent 72%),
+        radial-gradient(2px 2px at 23% 78%, #fef3c7 70%, transparent 72%),
+        radial-gradient(2.5px 2.5px at 91% 29%, #ffffff 70%, transparent 72%),
+        radial-gradient(2px 2px at 48% 88%, #ffffff 70%, transparent 72%);
+      background-size: 420px 420px;
+      animation: snowDrift 28s linear infinite;
+    }
+
+    @keyframes snowDrift {
+      0% { background-position: 0px 0px; }
+      100% { background-position: 140px 420px; }
+    }
+
+    /* Geräte-spezifische Anpassungen über data-view-mode */
+    [data-view-mode="mobile"] .door-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+
+    [data-view-mode="tablet"] .door-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+    }
+
+    [data-view-mode="desktop"] .door-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 1.15rem;
+    }
+
+    /* Touch-freundliche Mindestgröße für alle interaktiven Elemente */
+    .touch-btn {
+      min-height: 44px;
+      min-width: 44px;
+    }
+
+    .door-card {
+      min-height: 92px;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    [data-view-mode="mobile"] .door-card {
+      min-height: 84px;
+    }
+
+    .door-card:active {
+      transform: scale(0.97);
+    }
+
+    /* Custom Scrollbar für Modals */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(13, 38, 30, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(234, 179, 8, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Inter, system-ui, -apple-system, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.relative{position:relative}.inset-0{inset:0px}.inset-x-0{left:0px;right:0px}.bottom-0{bottom:0px}.left-4{left:1rem}.right-4{right:1rem}.top-4{top:1rem}.z-10{z-index:10}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-1\.5{margin-bottom:0.375rem}.mb-2\.5{margin-bottom:0.625rem}.mt-1{margin-top:0.25rem}.mt-2{margin-top:0.5rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mb-0\.5{margin-bottom:0.125rem}.mt-0\.5{margin-top:0.125rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-11{height:2.75rem}.h-16{height:4rem}.h-2{height:0.5rem}.h-2\.5{height:0.625rem}.max-h-\[92dvh\]{max-height:92dvh}.w-11{width:2.75rem}.w-2\.5{width:0.625rem}.w-9{width:2.25rem}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-2xl{max-width:42rem}.max-w-7xl{max-width:80rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.cursor-pointer{cursor:pointer}.cursor-not-allowed{cursor:not-allowed}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.25rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.rounded-t-3xl{border-top-left-radius:1.5rem;border-top-right-radius:1.5rem}.border{border-width:1px}.border-0{border-width:0px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.border-amber-300\/20{border-color:rgb(252 211 77 / 0.2)}.border-amber-300\/25{border-color:rgb(252 211 77 / 0.25)}.border-amber-400\/25{border-color:rgb(251 191 36 / 0.25)}.border-amber-400\/30{border-color:rgb(251 191 36 / 0.3)}.border-amber-400\/35{border-color:rgb(251 191 36 / 0.35)}.border-amber-400\/40{border-color:rgb(251 191 36 / 0.4)}.border-emerald-400\/30{border-color:rgb(52 211 153 / 0.3)}.border-white\/10{border-color:rgb(255 255 255 / 0.1)}.border-white\/15{border-color:rgb(255 255 255 / 0.15)}.border-emerald-400\/35{border-color:rgb(52 211 153 / 0.35)}.bg-amber-400{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.bg-amber-400\/10{background-color:rgb(251 191 36 / 0.1)}.bg-amber-400\/15{background-color:rgb(251 191 36 / 0.15)}.bg-amber-400\/20{background-color:rgb(251 191 36 / 0.2)}.bg-black\/75{background-color:rgb(0 0 0 / 0.75)}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.bg-emerald-500\/15{background-color:rgb(16 185 129 / 0.15)}.bg-pine-900{--tw-bg-opacity:1;background-color:rgb(13 38 30 / var(--tw-bg-opacity, 1))}.bg-pine-900\/50{background-color:rgb(13 38 30 / 0.5)}.bg-pine-900\/75{background-color:rgb(13 38 30 / 0.75)}.bg-pine-900\/90{background-color:rgb(13 38 30 / 0.9)}.bg-pine-900\/95{background-color:rgb(13 38 30 / 0.95)}.bg-pine-950{--tw-bg-opacity:1;background-color:rgb(7 23 18 / var(--tw-bg-opacity, 1))}.bg-pine-950\/40{background-color:rgb(7 23 18 / 0.4)}.bg-pine-950\/50{background-color:rgb(7 23 18 / 0.5)}.bg-pine-950\/60{background-color:rgb(7 23 18 / 0.6)}.bg-pine-950\/65{background-color:rgb(7 23 18 / 0.65)}.bg-pine-950\/95{background-color:rgb(7 23 18 / 0.95)}.bg-white\/30{background-color:rgb(255 255 255 / 0.3)}.bg-white\/5{background-color:rgb(255 255 255 / 0.05)}.bg-emerald-500\/10{background-color:rgb(16 185 129 / 0.1)}.bg-pine-950\/75{background-color:rgb(7 23 18 / 0.75)}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-amber-500{--tw-gradient-from:#f59e0b var(--tw-gradient-from-position);--tw-gradient-to:rgb(245 158 11 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.to-yellow-400{--tw-gradient-to:#facc15 var(--tw-gradient-to-position)}.p-0{padding:0px}.p-2{padding:0.5rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.pb-36{padding-bottom:9rem}.pt-2\.5{padding-top:0.625rem}.pt-4{padding-top:1rem}.text-center{text-align:center}.text-right{text-align:right}.font-display{font-family:Fraunces, Georgia, serif}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[11px\]{font-size:11px}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-\[10px\]{font-size:10px}.text-lg{font-size:1.125rem;line-height:1.75rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.tabular-nums{--tw-numeric-spacing:tabular-nums;font-variant-numeric:var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction)}.leading-snug{line-height:1.375}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-amber-100{--tw-text-opacity:1;color:rgb(254 243 199 / var(--tw-text-opacity, 1))}.text-amber-200{--tw-text-opacity:1;color:rgb(253 230 138 / var(--tw-text-opacity, 1))}.text-amber-200\/75{color:rgb(253 230 138 / 0.75)}.text-amber-200\/80{color:rgb(253 230 138 / 0.8)}.text-amber-300\/90{color:rgb(252 211 77 / 0.9)}.text-amber-50{--tw-text-opacity:1;color:rgb(255 251 235 / var(--tw-text-opacity, 1))}.text-emerald-100\/80{color:rgb(209 250 229 / 0.8)}.text-emerald-200{--tw-text-opacity:1;color:rgb(167 243 208 / var(--tw-text-opacity, 1))}.text-emerald-200\/75{color:rgb(167 243 208 / 0.75)}.text-emerald-200\/80{color:rgb(167 243 208 / 0.8)}.text-pine-950{--tw-text-opacity:1;color:rgb(7 23 18 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-white\/70{color:rgb(255 255 255 / 0.7)}.text-white\/80{color:rgb(255 255 255 / 0.8)}.text-white\/40{color:rgb(255 255 255 / 0.4)}.text-white\/45{color:rgb(255 255 255 / 0.45)}.text-white\/60{color:rgb(255 255 255 / 0.6)}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.placeholder-white\/40::placeholder{color:rgb(255 255 255 / 0.4)}.accent-amber-400{accent-color:#fbbf24}.opacity-75{opacity:0.75}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-\[0_-10px_35px_rgba\(0\2c 0\2c 0\2c 0\.65\)\]{--tw-shadow:0 -10px 35px rgba(0,0,0,0.65);--tw-shadow-colored:0 -10px 35px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-amber-500\/20{--tw-shadow-color:rgb(245 158 11 / 0.2);--tw-shadow:var(--tw-shadow-colored)}.backdrop-blur-lg{--tw-backdrop-blur:blur(16px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.duration-300{transition-duration:300ms}.selection\:bg-amber-400 *::selection{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.selection\:text-pine-950 *::selection{--tw-text-opacity:1;color:rgb(7 23 18 / var(--tw-text-opacity, 1))}.selection\:bg-amber-400::selection{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.selection\:text-pine-950::selection{--tw-text-opacity:1;color:rgb(7 23 18 / var(--tw-text-opacity, 1))}.hover\:bg-amber-300:hover{--tw-bg-opacity:1;background-color:rgb(252 211 77 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-400\/25:hover{background-color:rgb(251 191 36 / 0.25)}.hover\:bg-white\/10:hover{background-color:rgb(255 255 255 / 0.1)}.hover\:bg-white\/15:hover{background-color:rgb(255 255 255 / 0.15)}.hover\:bg-emerald-500\/20:hover{background-color:rgb(16 185 129 / 0.2)}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:brightness-105:hover{--tw-brightness:brightness(1.05);filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.focus\:border-amber-400:focus{--tw-border-opacity:1;border-color:rgb(251 191 36 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}@media (min-width: 640px){.sm\:left-auto{left:auto}.sm\:col-span-2{grid-column:span 2 / span 2}.sm\:w-56{width:14rem}.sm\:w-96{width:24rem}.sm\:w-auto{width:auto}.sm\:max-w-2xl{max-width:42rem}.sm\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:flex-wrap{flex-wrap:wrap}.sm\:items-center{align-items:center}.sm\:justify-between{justify-content:space-between}.sm\:gap-3{gap:0.75rem}.sm\:rounded-3xl{border-radius:1.5rem}.sm\:p-4{padding:1rem}.sm\:p-6{padding:1.5rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:pt-7{padding-top:1.75rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}.sm\:text-4xl{font-size:2.25rem;line-height:2.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xl{font-size:1.25rem;line-height:1.75rem}.sm\:text-xs{font-size:0.75rem;line-height:1rem}}@media (min-width: 1024px){.lg\:flex-row{flex-direction:row}.lg\:items-center{align-items:center}.lg\:justify-between{justify-content:space-between}}</style></head>
+<body data-view-mode="mobile" class="selection:bg-amber-400 selection:text-pine-950">
+  <div class="snow-layer" aria-hidden="true"></div>
+
+  <!-- Toast / Status-Mitteilung -->
+  <div id="toastBanner" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 hidden transition-all duration-300">
+    <div id="toastInner" class="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-pine-900/95 px-4 py-3 text-sm text-amber-50 shadow-2xl backdrop-blur-md">
+      <span id="toastText" class="leading-snug"></span>
+      <button type="button" onclick="hideToast()" class="touch-btn flex items-center justify-center rounded-xl text-amber-200/80 hover:bg-white/10 hover:text-white" aria-label="Hinweis schließen">✕</button>
+    </div>
+  </div>
+
+  <!-- Hauptcontainer -->
+  <div id="appShell" class="relative z-10 mx-auto max-w-7xl px-3 sm:px-6 pt-4 sm:pt-7 pb-36 transition-all duration-200">
+    <!-- Kopfzeile -->
+    <header class="rounded-3xl border border-amber-300/20 bg-pine-900/75 p-4 sm:p-6 shadow-2xl backdrop-blur-md">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div class="space-y-1.5">
+          <div class="inline-flex flex-wrap items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-200">
+            <span>🎹 24 Türchen · 60 Klavierstücke</span>
+            <span>·</span>
+            <span id="currentDateInfo">Heute: Mi. 25.11.2026 · Freigeschaltet bis Tag –</span>
+          </div>
+          <h1 class="font-display text-2xl sm:text-4xl font-bold tracking-tight text-amber-50">
+            Klavier-Adventskalender 2026
+          </h1>
+          <p class="max-w-2xl text-xs sm:text-sm text-emerald-100/80">
+            Jeden Tag im Dezember 2026 festliche Klavierklänge entdecken, anhören, anpassen und als fertige Kalenderdatei teilen.
+          </p>
+        </div>
+
+        <!-- Geräteerkennung & Umschalter -->
+        <div class="flex flex-col gap-2 rounded-2xl border border-white/10 bg-pine-950/65 p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="deviceBadge" class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 px-3 py-1 text-xs font-semibold text-emerald-200">
+              <span id="deviceIcon">📱</span>
+              <span id="deviceLabel">Erkannt: Handy (Smartphone)</span>
+            </span>
+            <span id="effectiveModeLabel" class="text-[11px] text-amber-200/75">Modus: Automatisch</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Geräteansicht wählen">
+            <button type="button" data-mode-btn="auto" onclick="setViewMode('auto')" class="touch-btn rounded-xl bg-amber-400 px-2 py-1.5 text-xs font-bold text-pine-950 shadow transition">Auto</button>
+            <button type="button" data-mode-btn="mobile" onclick="setViewMode('mobile')" class="touch-btn rounded-xl bg-white/5 px-2 py-1.5 text-xs font-medium text-amber-100 hover:bg-white/10 transition">Handy</button>
+            <button type="button" data-mode-btn="tablet" onclick="setViewMode('tablet')" class="touch-btn rounded-xl bg-white/5 px-2 py-1.5 text-xs font-medium text-amber-100 hover:bg-white/10 transition">Tablet</button>
+            <button type="button" data-mode-btn="desktop" onclick="setViewMode('desktop')" class="touch-btn rounded-xl bg-white/5 px-2 py-1.5 text-xs font-medium text-amber-100 hover:bg-white/10 transition">Laptop/PC</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Steuerleiste: Vorschau-Modus, Speichern, Export/Import, Download -->
+      <div class="mt-4 pt-4 border-t border-white/10 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="previewToggleBtn" onclick="togglePreviewMode()" class="touch-btn inline-flex items-center gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-500/20 transition">
+            <span id="previewDot" class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+            <span id="previewBtnText">Datumssperre aktiv (Dez. 2026)</span>
+          </button>
+
+          <button type="button" onclick="saveToLocalStorage(true)" class="touch-btn inline-flex items-center gap-1.5 rounded-2xl border border-amber-400/35 bg-amber-400/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-100 hover:bg-amber-400/25 transition">
+            <span>💾</span>
+            <span>Im Browser zwischenspeichern</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="exportJson()" class="touch-btn inline-flex items-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 py-2 text-xs sm:text-sm font-medium text-amber-50 hover:bg-white/10 transition">
+            <span>📤</span>
+            <span>JSON-Export</span>
+          </button>
+
+          <label class="touch-btn inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 py-2 text-xs sm:text-sm font-medium text-amber-50 hover:bg-white/10 transition">
+            <span>📥</span>
+            <span>JSON-Import</span>
+            <input type="file" id="jsonImportInput" accept=".json,application/json" class="hidden" onchange="handleJsonImport(event)">
+          </label>
+
+          <button type="button" onclick="downloadStandaloneHtml()" class="touch-btn inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 px-4 py-2 text-xs sm:text-sm font-bold text-pine-950 shadow-lg shadow-amber-500/20 hover:brightness-105 transition">
+            <span>🎁</span>
+            <span>Fertige Kalender-Datei herunterladen (zum Teilen)</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Fortschritt & Legende -->
+    <section class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-pine-900/50 px-4 py-3 text-xs sm:text-sm">
+      <div class="flex flex-wrap items-center gap-4">
+        <span class="inline-flex items-center gap-1.5 text-amber-100">
+          <span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
+          Freigeschaltet: <strong id="unlockedCountText">0 / 24</strong>
+        </span>
+        <span class="inline-flex items-center gap-1.5 text-emerald-200">
+          <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+          Geöffnet: <strong id="openedCountText">0 / 24</strong>
+        </span>
+        <span class="inline-flex items-center gap-1.5 text-white/70">
+          <span class="h-2.5 w-2.5 rounded-full bg-white/30"></span>
+          Gesperrt
+        </span>
+      </div>
+      <div class="text-xs text-amber-200/80" id="autoSaveHint">
+        Automatische Speicherung im Browser aktiv
+      </div>
+    </section>
+
+    <!-- 24 Türchen Raster -->
+    <main class="mt-5">
+      <div id="calendarGrid" class="door-grid grid grid-cols-3 gap-3"><button type="button" aria-label="Tag 1, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">1</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">1. Dez</span>
+          </button><button type="button" aria-label="Tag 2, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">2</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">2. Dez</span>
+          </button><button type="button" aria-label="Tag 3, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">3</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">3. Dez</span>
+          </button><button type="button" aria-label="Tag 4, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">4</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">4. Dez</span>
+          </button><button type="button" aria-label="Tag 5, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">5</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">5. Dez</span>
+          </button><button type="button" aria-label="Tag 6, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">6</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">6. Dez</span>
+          </button><button type="button" aria-label="Tag 7, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">7</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">7. Dez</span>
+          </button><button type="button" aria-label="Tag 8, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">8</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">8. Dez</span>
+          </button><button type="button" aria-label="Tag 9, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">9</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">9. Dez</span>
+          </button><button type="button" aria-label="Tag 10, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">10</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">10. Dez</span>
+          </button><button type="button" aria-label="Tag 11, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">11</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">11. Dez</span>
+          </button><button type="button" aria-label="Tag 12, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">12</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">12. Dez</span>
+          </button><button type="button" aria-label="Tag 13, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">13</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">13. Dez</span>
+          </button><button type="button" aria-label="Tag 14, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">14</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">14. Dez</span>
+          </button><button type="button" aria-label="Tag 15, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">15</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">15. Dez</span>
+          </button><button type="button" aria-label="Tag 16, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">16</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">16. Dez</span>
+          </button><button type="button" aria-label="Tag 17, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">17</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">17. Dez</span>
+          </button><button type="button" aria-label="Tag 18, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">18</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">18. Dez</span>
+          </button><button type="button" aria-label="Tag 19, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">19</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">19. Dez</span>
+          </button><button type="button" aria-label="Tag 20, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">20</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">20. Dez</span>
+          </button><button type="button" aria-label="Tag 21, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">21</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">21. Dez</span>
+          </button><button type="button" aria-label="Tag 22, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">22</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">22. Dez</span>
+          </button><button type="button" aria-label="Tag 23, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">23</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">23. Dez</span>
+          </button><button type="button" aria-label="Tag 24, Gesperrt" class="door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75">
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">24</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">24. Dez</span>
+          </button></div>
+    </main>
+  </div>
+
+  <!-- Türchen-Detail & Bearbeitungs-Modal / Bottom-Sheet -->
+  <div id="doorModal" class="fixed inset-0 z-40 hidden items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="relative flex max-h-[92dvh] w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-amber-300/25 bg-pine-900 text-amber-50 shadow-2xl">
+      <!-- Modal Kopf -->
+      <div class="flex items-start justify-between gap-3 border-b border-white/10 bg-pine-950/60 px-4 sm:px-6 py-4">
+        <div>
+          <span id="modalDayBadge" class="inline-block rounded-full bg-amber-400/20 border border-amber-400/35 px-3 py-0.5 text-xs font-bold text-amber-200">
+            Tag 1
+          </span>
+          <h2 id="modalTitle" class="mt-1 font-display text-xl sm:text-2xl font-bold text-amber-50">
+            Türchen öffnen
+          </h2>
+        </div>
+        <button type="button" onclick="closeDoorModal()" class="touch-btn flex items-center justify-center rounded-2xl border border-white/15 bg-white/5 text-amber-100 hover:bg-white/15 transition" aria-label="Türchen-Ansicht schließen">
+          ✕
+        </button>
+      </div>
+
+      <!-- Modal Inhalt -->
+      <div class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+        <!-- Tagesbotschaft (editierbar) -->
+        <div class="rounded-2xl border border-white/10 bg-pine-950/50 p-3.5">
+          <label for="dayMessageInput" class="block text-xs font-semibold uppercase tracking-wider text-amber-300/90 mb-1.5">
+            Tagesbotschaft
+          </label>
+          <textarea id="dayMessageInput" rows="3" onchange="updateDayMessage(this.value)" class="w-full rounded-xl border border-white/15 bg-pine-900/90 px-3 py-2 text-sm text-amber-50 placeholder-white/40 focus:border-amber-400 focus:outline-none"></textarea>
+        </div>
+
+        <!-- Liederliste des Tages -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-amber-200">
+              Klavierstücke (<span id="modalSongCount">0</span>)
+            </h3>
+            <span class="text-xs text-emerald-200/75">Direkt abspielbar oder bearbeitbar</span>
+          </div>
+          <div id="modalSongList" class="space-y-3"></div>
+        </div>
+
+        <!-- Neues Lied hinzufügen -->
+        <form id="addSongForm" onsubmit="handleAddSong(event)" class="rounded-2xl border border-dashed border-amber-400/35 bg-pine-950/40 p-4 space-y-3">
+          <h4 class="text-sm font-bold text-amber-200">➕ Neues Klavierstück hinzufügen</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input type="text" id="newSongTitle" required="" placeholder="Liedtitel (z. B. O du fröhliche)" class="sm:col-span-2 touch-btn rounded-xl border border-white/15 bg-pine-900 px-3 py-2 text-sm text-white placeholder-white/40 focus:border-amber-400 focus:outline-none">
+            <input type="text" id="newSongDuration" placeholder="Dauer (z. B. 1:15)" class="touch-btn rounded-xl border border-white/15 bg-pine-900 px-3 py-2 text-sm text-white placeholder-white/40 focus:border-amber-400 focus:outline-none">
+          </div>
+          <input type="url" id="newSongUrl" required="" placeholder="Google-Drive-Link oder direkte .mp3 / .m4a URL" class="touch-btn w-full rounded-xl border border-white/15 bg-pine-900 px-3 py-2 text-sm text-white placeholder-white/40 focus:border-amber-400 focus:outline-none">
+          <button type="submit" class="touch-btn w-full sm:w-auto rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-pine-950 hover:bg-amber-300 transition">
+            Lied zu diesem Tag hinzufügen
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fester Sticky-Mini-Player am unteren Rand -->
+  <aside id="stickyMiniPlayer" class="fixed bottom-0 inset-x-0 z-30 hidden border-t border-amber-400/30 bg-pine-950/95 backdrop-blur-lg shadow-[0_-10px_35px_rgba(0,0,0,0.65)]" style="padding-bottom: max(0.75rem, var(--safe-bottom));" aria-label="Audio-Player">
+    <div class="mx-auto max-w-7xl px-3 sm:px-6 pt-2.5">
+      <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" id="miniPlayPauseBtn" onclick="togglePlayPause()" class="touch-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-pine-950 font-bold shadow hover:bg-amber-300 transition" aria-label="Wiedergabe starten oder pausieren">
+            ▶
+          </button>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span id="playerDayBadge" class="rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-200">Tag 1</span>
+              <span id="playerDurationBadge" class="text-xs text-amber-200/75">0:00</span>
+            </div>
+            <p id="playerTrackTitle" class="truncate text-sm font-bold text-white">Kein Stück gewählt</p>
+            <p id="playerStatusText" class="truncate text-xs text-emerald-200/80">Bereit</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <div class="flex flex-1 sm:w-56 items-center gap-2">
+            <span id="playerCurrentTime" class="text-[11px] tabular-nums text-white/70 w-9">0:00</span>
+            <input type="range" id="playerSeekBar" min="0" max="100" value="0" oninput="seekAudio(this.value)" class="h-2 flex-1 cursor-pointer accent-amber-400" aria-label="Wiedergabeposition">
+            <span id="playerTotalTime" class="text-[11px] tabular-nums text-white/70 w-9 text-right">0:00</span>
+          </div>
+
+          <a id="playerExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="touch-btn inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-white/10 transition whitespace-nowrap">
+            Drive / Link ↗
+          </a>
+
+          <button type="button" onclick="stopAndHidePlayer()" class="touch-btn flex items-center justify-center rounded-xl border border-white/15 bg-white/5 text-xs text-white/80 hover:bg-white/10 hover:text-white transition" aria-label="Player schließen">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- Eingebetteter Google-Drive-Fallback-Player, falls Direkt-Audio blockiert oder nicht geladen wird -->
+      <div id="driveEmbedContainer" class="mt-2 hidden rounded-xl border border-amber-400/25 bg-pine-900/90 p-2">
+        <div class="flex items-center justify-between text-[11px] text-amber-200 mb-1 px-1">
+          <span>Google-Drive-Vorschauplayer (falls Direkt-Stream durch Drive beschränkt ist)</span>
+          <a id="driveEmbedFallbackAnchor" href="#" target="_blank" rel="noopener noreferrer" class="underline font-semibold">In neuem Tab öffnen ↗</a>
+        </div>
+        <iframe id="driveEmbedIframe" src="" allow="autoplay" class="h-16 w-full rounded-lg border-0 bg-pine-950" title="Google Drive Audio Vorschau"></iframe>
+      </div>
+    </div>
+
+    <audio id="audioEngine" preload="metadata"></audio>
+  </aside>
+
+  <script>
+    /**
+     * Vollständige Standarddaten für alle 24 Türchen und alle 60 Klavierlieder (2026).
+     * Wird beim Export der fertigen Kalender-HTML-Datei durch den aktuellen Bearbeitungsstand ersetzt.
+     */
+    const DEFAULT_CALENDAR_DATA = [
+      {
+            "day": 1,
+            "message": "Willkommen im Dezember! Zum Start in die Adventszeit öffnen wir heute gleich vier festliche Klavierklänge, die das Warten auf Weihnachten einläuten.",
+            "songs": [
+                  {
+                        "id": "1-1",
+                        "title": "Wir sagen euch an den lieben Advent",
+                        "duration": "0:55",
+                        "url": "https://drive.google.com/file/d/1gMsJ8eijBhpa7qYKT8_UCnQjyIMqKC4g/view?usp=drive_link"
+                  },
+                  {
+                        "id": "1-2",
+                        "title": "Macht hoch die Tür",
+                        "duration": "0:49",
+                        "url": "https://drive.google.com/file/d/14cGZ9temOMH92Asl71l33-c5LJ6TX8Ah/view?usp=drive_link"
+                  },
+                  {
+                        "id": "1-3",
+                        "title": "Es ist für uns eine Zeit angekommen",
+                        "duration": "0:47",
+                        "url": "https://drive.google.com/file/d/1Aw4SDnslm0ejFYrN0z3qShrjAfmbNyMN/view?usp=drive_link"
+                  },
+                  {
+                        "id": "1-4",
+                        "title": "Somewhere in my memory",
+                        "duration": "1:28",
+                        "url": "https://drive.google.com/file/d/1OsrjwIp7XIZf__06S6kcPgkOmpd3KyFT/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 2,
+            "message": "Kerzenschein und erste Schneeflocken – mach es dir gemütlich.",
+            "songs": [
+                  {
+                        "id": "2-1",
+                        "title": "Dicke Rote Kerzen",
+                        "duration": "0:28",
+                        "url": "https://drive.google.com/file/d/1I3egzVJ_2I9x7rXkazDMnm4Oc9MLxPXB/view?usp=drive_link"
+                  },
+                  {
+                        "id": "2-2",
+                        "title": "Schneeflöcken Weisröckchen",
+                        "duration": "1:20",
+                        "url": "https://drive.google.com/file/d/1O3Ih9b20j2bDK9QRKAe_ETZnG9ZsXxDY/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 3,
+            "message": "Draußen wird es winterlich – zwei Klassiker für verschneite Tage.",
+            "songs": [
+                  {
+                        "id": "3-1",
+                        "title": "Let it Snow",
+                        "duration": "1:07",
+                        "url": "https://drive.google.com/file/d/1g1XZ7JtZOFZRYMgK_6VgPaJjSY81TqAL/view?usp=drive_link"
+                  },
+                  {
+                        "id": "3-2",
+                        "title": "Es schneit",
+                        "duration": "1:09",
+                        "url": "https://drive.google.com/file/d/1WfXtiaFdigqV1ZKqI-HJSJONrVblHD2s/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 4,
+            "message": "Start ins erste Adventswochenende mit einem Spaziergang durchs Winterwunderland.",
+            "songs": [
+                  {
+                        "id": "4-1",
+                        "title": "Winter Winterwonderland",
+                        "duration": "1:12",
+                        "url": "https://drive.google.com/file/d/12AjTgWaB5-MV2-ZM4VXtLGQaFL0g20z0/view?usp=drive_link"
+                  },
+                  {
+                        "id": "4-2",
+                        "title": "Frosty the Snowman",
+                        "duration": "1:14",
+                        "url": "https://drive.google.com/file/d/1YtZIHS_qYWwK1idyUFtOmu2MaSDfqVnP/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 5,
+            "message": "Morgen ist Nikolaus! Zeit, die Stiefel zu putzen und sich einzustimmen.",
+            "songs": [
+                  {
+                        "id": "5-1",
+                        "title": "Morgen kommt der Weihnachtsmann",
+                        "duration": "0:39",
+                        "url": "https://drive.google.com/file/d/1e-xaIqBVm61xLZNTn8Iz_ZtkjELWzrE1/view?usp=drive_link"
+                  },
+                  {
+                        "id": "5-2",
+                        "title": "Lasst uns froh und munter sein",
+                        "duration": "0:25",
+                        "url": "https://drive.google.com/file/d/1jjJSfIskbU7uknM6p-zeKtDMARu58hrb/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 6,
+            "message": "Einen fröhlichen Nikolaus und einen wunderbaren 2. Advent! Heute stecken gleich fünf beschwingte Stücke im Stiefel.",
+            "songs": [
+                  {
+                        "id": "6-1",
+                        "title": "Here comes Santa Clause",
+                        "duration": "0:31",
+                        "url": "https://drive.google.com/file/d/19uV0jyNvpT5ZlZgCgmzVBQolWxtfDRss/view?usp=drive_link"
+                  },
+                  {
+                        "id": "6-2",
+                        "title": "Santa Clause is Coming to town (Version 1)",
+                        "duration": "1:05",
+                        "url": "https://drive.google.com/file/d/1kT7a2QXYpjLrW8XfmvsUNOn4ERSrQpRR/view?usp=drive_link"
+                  },
+                  {
+                        "id": "6-3",
+                        "title": "Santa Clause is coming to town (Version 2)",
+                        "duration": "1:07",
+                        "url": "https://drive.google.com/file/d/1Nhi6cHYm2GnGDRNhDeUB1Fb5WYtKp4DG/view?usp=drive_link"
+                  },
+                  {
+                        "id": "6-4",
+                        "title": "Rudolph the Rednose Reindeer",
+                        "duration": "1:38",
+                        "url": "https://drive.google.com/file/d/1kKcYdvzgSy5eVLg_HXmfr-l_1k6x49JN/view?usp=drive_link"
+                  },
+                  {
+                        "id": "6-5",
+                        "title": "Fröhliche Weihnacht überall",
+                        "duration": "0:59",
+                        "url": "https://drive.google.com/file/d/1mKbTFGGTNEFPNEr5-PGUZ9q08dUnR1AL/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 7,
+            "message": "Plätzchenduft liegt in der Luft – perfekt für den Start in die neue Woche.",
+            "songs": [
+                  {
+                        "id": "7-1",
+                        "title": "In der Weihnachtsbäckerei",
+                        "duration": "1:20",
+                        "url": "https://drive.google.com/file/d/1H9Q5jeqm8wYMw5ihWf87lbWR7jEYJlj3/view?usp=drive_link"
+                  },
+                  {
+                        "id": "7-2",
+                        "title": "Alle Jahre wieder",
+                        "duration": "0:21",
+                        "url": "https://drive.google.com/file/d/1OYt3WvJvrBAxZQcwSGn2s0A7nmay1Eev/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 8,
+            "message": "Zwei schwungvolle Melodien, die sofort gute Laune verbreiten.",
+            "songs": [
+                  {
+                        "id": "8-1",
+                        "title": "Jingle Bells",
+                        "duration": "0:55",
+                        "url": "https://drive.google.com/file/d/1tv2ijT-WkvGgFmlut27nWTBNgw7K1nv0/view?usp=drive_link"
+                  },
+                  {
+                        "id": "8-2",
+                        "title": "Rocking around the Christmastree",
+                        "duration": "1:14",
+                        "url": "https://drive.google.com/file/d/1cVIbpGsoJ9NSX761K2wYKTkvOLXBgpT8/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 9,
+            "message": "Die schönste Zeit des Jahres – mitten in der Adventswoche kurz durchatmen.",
+            "songs": [
+                  {
+                        "id": "9-1",
+                        "title": "It’s the most wonderful time of the year",
+                        "duration": "1:45",
+                        "url": "https://drive.google.com/file/d/1JN1drBjL_cNSaCupO_hCu5ob0Q6IviV3/view?usp=drive_link"
+                  },
+                  {
+                        "id": "9-2",
+                        "title": "Merry Xmas everyone",
+                        "duration": "0:58",
+                        "url": "https://drive.google.com/file/d/128Iem2XRubny0gl1awzgfAmEqFK8APhh/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 10,
+            "message": "Zwei unvergessliche Weihnachtshits am Klavier – zum Mitsummen und Träumen.",
+            "songs": [
+                  {
+                        "id": "10-1",
+                        "title": "Last Christmas",
+                        "duration": "2:12",
+                        "url": "https://drive.google.com/file/d/11vOqnoIbcCwsk0Kxx3WMEYTA2s1dzV_N/view?usp=drive_link"
+                  },
+                  {
+                        "id": "10-2",
+                        "title": "Driving home for Christmas",
+                        "duration": "1:15",
+                        "url": "https://drive.google.com/file/d/1kUWAEmBBj2u-Md8Sx9s19k_JAkx1N0mj/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 11,
+            "message": "Festliche Grüße aus aller Welt zum Start ins Wochenende.",
+            "songs": [
+                  {
+                        "id": "11-1",
+                        "title": "Feliz Navidad",
+                        "duration": "1:46",
+                        "url": "https://drive.google.com/file/d/13h0nahAmxODL4II2jhioykMuiyMB9B2N/view?usp=drive_link"
+                  },
+                  {
+                        "id": "11-2",
+                        "title": "Mistletoe and Wine",
+                        "duration": "1:20",
+                        "url": "https://drive.google.com/file/d/1YUoh248HF0L9f-pzHwDfzNxYhA0FCBPD/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 12,
+            "message": "Halbzeit im Adventskalender! Heute wird es klangvoll und dramatisch auf den Tasten.",
+            "songs": [
+                  {
+                        "id": "12-1",
+                        "title": "Carol of the Bells",
+                        "duration": "0:52",
+                        "url": "https://drive.google.com/file/d/1L_bKIwSOGYqyJBLBLZVkPBuECldjFATw/view?usp=drive_link"
+                  },
+                  {
+                        "id": "12-2",
+                        "title": "Marsch - Nussknacker",
+                        "duration": "0:49",
+                        "url": "https://drive.google.com/file/d/1glu65cPRm_lyS9V0RRoS1fUe_8afnhxy/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 13,
+            "message": "Drei Kerzen brennen schon. Zum 3. Advent vier ruhige, besinnliche Klassiker.",
+            "songs": [
+                  {
+                        "id": "13-1",
+                        "title": "Maria durch ein Dornwald ging",
+                        "duration": "0:36",
+                        "url": "https://drive.google.com/file/d/1pRqyL9XexiR10kUnb6aJCSZRlaoCTej3/view?usp=drive_link"
+                  },
+                  {
+                        "id": "13-2",
+                        "title": "Es ist ein Ros entsprungen",
+                        "duration": "0:52",
+                        "url": "https://drive.google.com/file/d/1TuUt2WZYCAN4g4shHchzBvR-j12vnkeH/view?usp=drive_link"
+                  },
+                  {
+                        "id": "13-3",
+                        "title": "Vom Himmel Hoch",
+                        "duration": "0:34",
+                        "url": "https://drive.google.com/file/d/1saZbBN6dllfFMkih3VrwB6ewyG3LjlEX/view?usp=drive_link"
+                  },
+                  {
+                        "id": "13-4",
+                        "title": "Still still still",
+                        "duration": "0:33",
+                        "url": "https://drive.google.com/file/d/154OxKpLCLf62ouVGPg8i9IXxHRpRBorN/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 14,
+            "message": "Leise und glockenhell in die dritte Adventswoche.",
+            "songs": [
+                  {
+                        "id": "14-1",
+                        "title": "Leise rieselt der Schnee",
+                        "duration": "0:33",
+                        "url": "https://drive.google.com/file/d/1Ywkstf38PMi1Bz1hA7rX8DK_07vph-Y-/view?usp=drive_link"
+                  },
+                  {
+                        "id": "14-2",
+                        "title": "Süßer die Glocken nie klingen (Version 1)",
+                        "duration": "1:12",
+                        "url": "https://drive.google.com/file/d/1lQ5FMvmUzbooF4aMvOMsx0D03nv97_3K/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 15,
+            "message": "Glockenklang und Heimweh-Melodien für einen gemütlichen Abend.",
+            "songs": [
+                  {
+                        "id": "15-1",
+                        "title": "Süßer die Glocken nie klingen (Version 2)",
+                        "duration": "0:59",
+                        "url": "https://drive.google.com/file/d/1rSJrRAjov6SinVqQ77Nts0av55rvWqRx/view?usp=drive_link"
+                  },
+                  {
+                        "id": "15-2",
+                        "title": "I'll be home for Christmas",
+                        "duration": "1:17",
+                        "url": "https://drive.google.com/file/d/1vRsZP7mgBBdRx5PCaSuZwdu3wwxj_toN/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 16,
+            "message": "Zwei warme, besinnliche Klavierballaden für zwischendurch.",
+            "songs": [
+                  {
+                        "id": "16-1",
+                        "title": "Have yourself a merry little Christmas",
+                        "duration": "2:12",
+                        "url": "https://drive.google.com/file/d/1TmsajFUhHsb5BfK3HbQJ9Nv3ed2Mfk_P/view?usp=drive_link"
+                  },
+                  {
+                        "id": "16-2",
+                        "title": "Silver Bells",
+                        "duration": "2:28",
+                        "url": "https://drive.google.com/file/d/1eD1-nk6DFumDOjyh_1XgaqR_o2BvjvGV/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 17,
+            "message": "Noch eine Woche bis Heiligabend – Zeit für zwei besondere Melodien.",
+            "songs": [
+                  {
+                        "id": "17-1",
+                        "title": "Christmas Time",
+                        "duration": "2:23",
+                        "url": "https://drive.google.com/file/d/1fX1hYBHvkVkCBDsWCvqPD6sTMHjeo0kt/view?usp=drive_link"
+                  },
+                  {
+                        "id": "17-2",
+                        "title": "Happy X Mas",
+                        "duration": "2:35",
+                        "url": "https://drive.google.com/file/d/1sYa9FFtwM2p-rK-1iAagqSLnIvJ7uVgb/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 18,
+            "message": "Zwei berührende Geschichten in Tönen zum Ende der Woche.",
+            "songs": [
+                  {
+                        "id": "18-1",
+                        "title": "Little Drummer Boy",
+                        "duration": "0:51",
+                        "url": "https://drive.google.com/file/d/1O9RgYRI4GeALPFBfVusmFpd3IZjIBOwx/view?usp=drive_link"
+                  },
+                  {
+                        "id": "18-2",
+                        "title": "Marys Boy Child",
+                        "duration": "1:19",
+                        "url": "https://drive.google.com/file/d/1tZEPio1_jkqVeNGeYT2JubFrFYNZP5mU/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 19,
+            "message": "Stimmungsvolle Vorfreude am letzten Adventssamstag.",
+            "songs": [
+                  {
+                        "id": "19-1",
+                        "title": "Once in Royal David City",
+                        "duration": "0:44",
+                        "url": "https://drive.google.com/file/d/1klOCZgwcoU8IsKucrfkYE8Bh0MRZIygP/view?usp=drive_link"
+                  },
+                  {
+                        "id": "19-2",
+                        "title": "Away in a manger",
+                        "duration": "0:41",
+                        "url": "https://drive.google.com/file/d/1QE0O_nIck7mMunVBXGJwKqkJKwcJbDc_/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 20,
+            "message": "Alle vier Kerzen leuchten! Ein festliches Quartett zum 4. Advent.",
+            "songs": [
+                  {
+                        "id": "20-1",
+                        "title": "Ihr Kinderlein kommet",
+                        "duration": "0:36",
+                        "url": "https://drive.google.com/file/d/1RVy8M5LVPtbnkd5wEWDVLRDvbwYQVV51/view?usp=drive_link"
+                  },
+                  {
+                        "id": "20-2",
+                        "title": "Morgen Kinder wirds was geben",
+                        "duration": "0:40",
+                        "url": "https://drive.google.com/file/d/1--GDtWWRXyWg0wG-L-lVufJRjn_fVxQX/view?usp=drive_link"
+                  },
+                  {
+                        "id": "20-3",
+                        "title": "Joy to the World",
+                        "duration": "0:40",
+                        "url": "https://drive.google.com/file/d/12xoZYp6L689FwBIbUYm4QIE_MgrAy1jU/view?usp=drive_link"
+                  },
+                  {
+                        "id": "20-4",
+                        "title": "Gloria in exelcis deo",
+                        "duration": "1:03",
+                        "url": "https://drive.google.com/file/d/1xBdJCfEpk1tLvJhqtiBRjOnJtDGgNDXh/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 21,
+            "message": "Wintersonnenwende – feierliche Klänge für die längste Nacht des Jahres.",
+            "songs": [
+                  {
+                        "id": "21-1",
+                        "title": "Adeste Fideles",
+                        "duration": "0:51",
+                        "url": "https://drive.google.com/file/d/104VYP6sqQ7P_TF4GMNpmF6iF_Gb9pgG9/view?usp=drive_link"
+                  },
+                  {
+                        "id": "21-2",
+                        "title": "God rest ye merry Gentlemen",
+                        "duration": "0:38",
+                        "url": "https://drive.google.com/file/d/1vVY3t353qqNZfFHil79oEbBt6fioYplz/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 22,
+            "message": "Der Weihnachtsbaum steht bereit – gleich zweimal am Klavier interpretiert.",
+            "songs": [
+                  {
+                        "id": "22-1",
+                        "title": "Oh Tannenbaum (Version 1)",
+                        "duration": "0:38",
+                        "url": "https://drive.google.com/file/d/1EEQJ42VYQ5WALMHEGIbKRwcUzCI3k7CS/view?usp=drive_link"
+                  },
+                  {
+                        "id": "22-2",
+                        "title": "Oh Tannenbaum (Version 2)",
+                        "duration": "0:40",
+                        "url": "https://drive.google.com/file/d/1T4xeAcrzADbqziJ9N3HOPwJiaxp6Uxoq/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 23,
+            "message": "Nur noch einmal schlafen! Vier große Klassiker für die letzte Nacht vor dem Fest.",
+            "songs": [
+                  {
+                        "id": "23-1",
+                        "title": "We wish you a Merry Christmas",
+                        "duration": "0:38",
+                        "url": "https://drive.google.com/file/d/1WuXVPGZ50hdTR6btl3-5pEjAxFgrTyJ1/view?usp=drive_link"
+                  },
+                  {
+                        "id": "23-2",
+                        "title": "Christmas Song",
+                        "duration": "2:09",
+                        "url": "https://drive.google.com/file/d/1dbNQT7mV8e4Uvws1pqsb76AIJXaHP6Km/view?usp=drive_link"
+                  },
+                  {
+                        "id": "23-3",
+                        "title": "Do they know it’s Christmastime",
+                        "duration": "3:09",
+                        "url": "https://drive.google.com/file/d/1gJXD5KwPsz7CKt4-TkMcMBDcD_v9zqwj/view?usp=drive_link"
+                  },
+                  {
+                        "id": "23-4",
+                        "title": "All I want for Christmas is You",
+                        "duration": "1:20",
+                        "url": "https://drive.google.com/file/d/15FnG-gmTDVFfF07ao9O7ee82C620HwI5/view?usp=drive_link"
+                  }
+            ]
+      },
+      {
+            "day": 24,
+            "message": "Frohe Weihnachten! Zum großen Finale an Heiligabend warten drei ganz besondere Stücke hinter dem letzten Türchen.",
+            "songs": [
+                  {
+                        "id": "24-1",
+                        "title": "Oh du fröhliche",
+                        "duration": "0:38",
+                        "url": "https://drive.google.com/file/d/1l7ylosbofgKsEBGuyNC7YsVyMMe_klnZ/view?usp=drive_link"
+                  },
+                  {
+                        "id": "24-2",
+                        "title": "Stille Nacht",
+                        "duration": "0:50",
+                        "url": "https://drive.google.com/file/d/1_YJ1457MlLiZD0mY3hS7mbXMwWAY5sWy/view?usp=drive_link"
+                  },
+                  {
+                        "id": "24-3",
+                        "title": "Oh holy night",
+                        "duration": "2:17",
+                        "url": "https://drive.google.com/file/d/1iH-n3EasG7bCuCO-aZpGrvFAPebYjOQp/view?usp=drive_link"
+                  }
+            ]
+      }
+];
+
+    const STORAGE_KEY_DATA = "klavier_adventskalender_2026_data_v1";
+    const STORAGE_KEY_OPENED = "klavier_adventskalender_2026_opened_v1";
+    const STORAGE_KEY_VIEW = "klavier_adventskalender_2026_view_mode_v1";
+
+    let calendarData = [];
+    let openedDays = new Set();
+    let viewModeSetting = "auto"; // 'auto' | 'mobile' | 'tablet' | 'desktop'
+    let detectedDevice = "desktop"; // 'mobile' | 'tablet' | 'desktop'
+    let previewMode = false;
+    let activeModalDay = null;
+    let currentPlayingSong = null; // { day, song }
+    let toastTimer = null;
+
+    function cloneDefaultData() {
+      return JSON.parse(JSON.stringify(DEFAULT_CALENDAR_DATA));
+    }
+
+    function showToast(message, isError = false) {
+      const banner = document.getElementById("toastBanner");
+      const inner = document.getElementById("toastInner");
+      const text = document.getElementById("toastText");
+      text.textContent = message;
+      inner.className = isError
+        ? "flex items-center justify-between gap-3 rounded-2xl border border-rose-400/50 bg-rose-950/95 px-4 py-3 text-sm text-rose-100 shadow-2xl backdrop-blur-md"
+        : "flex items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-pine-900/95 px-4 py-3 text-sm text-amber-50 shadow-2xl backdrop-blur-md";
+      banner.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, 3800);
+    }
+
+    function hideToast() {
+      document.getElementById("toastBanner").classList.add("hidden");
+    }
+
+    /**
+     * Erkennt zuverlässig Handy, Tablet oder Laptop/Desktop anhand von
+     * User-Agent, Touch-Fähigkeit und Viewport-Breite.
+     */
+    function detectDeviceType() {
+      const ua = navigator.userAgent || "";
+      const width = window.innerWidth || document.documentElement.clientWidth || 1024;
+      const hasTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+      const isIPadOS = /Macintosh/i.test(ua) && hasTouch;
+      const isTabletUA = /iPad|Android(?!.*Mobile)|Tablet|PlayBook|Silk/i.test(ua) || isIPadOS;
+      const isMobileUA = /iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry|Opera Mini|IEMobile/i.test(ua);
+
+      if (isMobileUA || width < 640) {
+        return "mobile";
+      }
+      if (isTabletUA || (hasTouch && width >= 640 && width < 1024) || (width >= 640 && width < 900)) {
+        return "tablet";
+      }
+      return "desktop";
+    }
+
+    function applyEffectiveViewMode() {
+      detectedDevice = detectDeviceType();
+      const effective = viewModeSetting === "auto" ? detectedDevice : viewModeSetting;
+
+      document.body.setAttribute("data-view-mode", effective);
+
+      const icons = { mobile: "📱", tablet: "📟", desktop: "💻" };
+      const labels = {
+        mobile: "Handy (Smartphone)",
+        tablet: "Tablet",
+        desktop: "Laptop / Desktop"
+      };
+
+      document.getElementById("deviceIcon").textContent = icons[detectedDevice];
+      document.getElementById("deviceLabel").textContent = `Erkannt: ${labels[detectedDevice]}`;
+      document.getElementById("effectiveModeLabel").textContent =
+        viewModeSetting === "auto" ? "Modus: Automatisch" : `Manuell: ${labels[effective]}`;
+
+      document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
+        const mode = btn.getAttribute("data-mode-btn");
+        const active = mode === viewModeSetting;
+        btn.className = active
+          ? "touch-btn rounded-xl bg-amber-400 px-2 py-1.5 text-xs font-bold text-pine-950 shadow transition"
+          : "touch-btn rounded-xl bg-white/5 px-2 py-1.5 text-xs font-medium text-amber-100 hover:bg-white/10 transition";
+      });
+    }
+
+    function setViewMode(mode) {
+      viewModeSetting = mode;
+      try {
+        localStorage.setItem(STORAGE_KEY_VIEW, mode);
+      } catch (e) {}
+      applyEffectiveViewMode();
+    }
+
+    /**
+     * Berechnet den aktuell im Dezember 2026 freigeschalteten Tag (1–24).
+     * Im regulären Modus sind Türchen bis zum jeweiligen Dezembertag 2026 gesperrt;
+     * sobald ein Tag erreicht ist oder in der Vergangenheit im Dezember liegt, bleibt er freigeschaltet.
+     */
+    function getMaxUnlockedDay2026() {
+      if (previewMode) return 24;
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth(); // 11 = Dezember
+      const day = now.getDate();
+
+      if (year < 2026) return 0;
+      if (year === 2026) {
+        if (month < 11) return 0; // Vor Dezember 2026
+        if (month === 11) return Math.min(24, Math.max(0, day));
+        return 24;
+      }
+      return 24;
+    }
+
+    function isDayUnlocked(dayNum) {
+      if (previewMode) return true;
+      return dayNum <= getMaxUnlockedDay2026();
+    }
+
+    function updateDateAndPreviewUI() {
+      const now = new Date();
+      const formatted = now.toLocaleDateString("de-DE", {
+        weekday: "short",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric"
+      });
+      const maxDay = getMaxUnlockedDay2026();
+      document.getElementById("currentDateInfo").textContent =
+        previewMode
+          ? `Vorschau-Modus aktiv · Alle 24 Türchen frei`
+          : `Heute: ${formatted} · Freigeschaltet bis Tag ${maxDay > 0 ? maxDay : "–"}`;
+
+      const btn = document.getElementById("previewToggleBtn");
+      const dot = document.getElementById("previewDot");
+      const text = document.getElementById("previewBtnText");
+
+      if (previewMode) {
+        btn.className = "touch-btn inline-flex items-center gap-2 rounded-2xl border border-amber-400 bg-amber-400/20 px-4 py-2 text-xs sm:text-sm font-bold text-amber-200 transition";
+        dot.className = "h-2.5 w-2.5 rounded-full bg-amber-400 animate-pulse";
+        text.textContent = "Vorschau-Modus AN (Alle Tage testbar)";
+      } else {
+        btn.className = "touch-btn inline-flex items-center gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-500/20 transition";
+        dot.className = "h-2.5 w-2.5 rounded-full bg-emerald-400";
+        text.textContent = "Datumssperre aktiv (Dez. 2026)";
+      }
+    }
+
+    function togglePreviewMode() {
+      previewMode = !previewMode;
+      updateDateAndPreviewUI();
+      renderCalendarGrid();
+      showToast(
+        previewMode
+          ? "Vorschau-Modus aktiviert: Alle 24 Türchen können zum Testen geöffnet werden."
+          : "Reguläre Datumssperre für Dezember 2026 wieder aktiv."
+      );
+    }
+
+    function renderCalendarGrid() {
+      const grid = document.getElementById("calendarGrid");
+      grid.innerHTML = "";
+
+      let unlockedTotal = 0;
+      let openedTotal = 0;
+
+      calendarData.forEach((entry) => {
+        const unlocked = isDayUnlocked(entry.day);
+        const opened = openedDays.has(entry.day);
+        if (unlocked) unlockedTotal++;
+        if (opened) openedTotal++;
+
+        const card = document.createElement("button");
+        card.type = "button";
+        card.setAttribute("aria-label", `Tag ${entry.day}, ${unlocked ? `${entry.songs.length} Lieder` : "Gesperrt"}`);
+
+        if (!unlocked) {
+          card.className =
+            "door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-pine-950/75 p-3 text-center text-white/45 cursor-not-allowed opacity-75";
+          card.innerHTML = `
+            <span class="text-lg sm:text-xl mb-0.5">🔒</span>
+            <span class="font-display text-lg sm:text-2xl font-bold text-white/60">${entry.day}</span>
+            <span class="mt-0.5 text-[10px] sm:text-xs font-medium text-white/40">${entry.day}. Dez</span>
+          `;
+          card.addEventListener("click", () => {
+            showToast(`Tag ${entry.day} ist bis zum ${entry.day}. Dezember 2026 gesperrt (oder Vorschau-Modus nutzen).`, true);
+          });
+        } else {
+          const cardStyle = opened
+            ? "border-emerald-400/45 bg-gradient-to-br from-emerald-900/75 to-pine-900/90 hover:border-emerald-300 shadow-lg"
+            : "border-amber-400/45 bg-gradient-to-br from-amber-500/20 via-pine-900/90 to-pine-950 hover:border-amber-300 shadow-lg shadow-amber-950/40";
+
+          card.className = `door-card touch-btn group relative flex flex-col items-center justify-center rounded-2xl border p-3 text-center cursor-pointer hover:-translate-y-0.5 ${cardStyle}`;
+          card.innerHTML = `
+            <span class="absolute top-2 right-2 text-[11px] font-semibold ${opened ? "text-emerald-300" : "text-amber-300"}">
+              ${opened ? "✓" : "✦"}
+            </span>
+            <span class="font-display text-xl sm:text-3xl font-bold ${opened ? "text-emerald-100" : "text-amber-300"}">
+              ${entry.day}
+            </span>
+            <span class="mt-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] sm:text-xs font-medium text-amber-50/90">
+              ${entry.songs.length} ${entry.songs.length === 1 ? "Lied" : "Lieder"}
+            </span>
+          `;
+          card.addEventListener("click", () => openDoorModal(entry.day));
+        }
+
+        grid.appendChild(card);
+      });
+
+      document.getElementById("unlockedCountText").textContent = `${unlockedTotal} / 24`;
+      document.getElementById("openedCountText").textContent = `${openedTotal} / 24`;
+    }
+
+    function openDoorModal(dayNum) {
+      const entry = calendarData.find((d) => d.day === dayNum);
+      if (!entry) return;
+
+      activeModalDay = dayNum;
+      openedDays.add(dayNum);
+      saveOpenedDays();
+      renderCalendarGrid();
+
+      document.getElementById("modalDayBadge").textContent = `Tag ${entry.day} · ${entry.day}. Dezember 2026`;
+      document.getElementById("modalTitle").textContent = `Türchen ${entry.day}`;
+      document.getElementById("dayMessageInput").value = entry.message || "";
+
+      renderModalSongs(entry);
+
+      const modal = document.getElementById("doorModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeDoorModal() {
+      activeModalDay = null;
+      const modal = document.getElementById("doorModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+      document.body.style.overflow = "";
+    }
+
+    function renderModalSongs(entry) {
+      const list = document.getElementById("modalSongList");
+      document.getElementById("modalSongCount").textContent = entry.songs.length;
+      list.innerHTML = "";
+
+      if (entry.songs.length === 0) {
+        list.innerHTML = `<div class="rounded-2xl border border-white/10 bg-pine-950/50 p-4 text-center text-sm text-white/60">Noch keine Lieder für diesen Tag hinterlegt.</div>`;
+        return;
+      }
+
+      entry.songs.forEach((song, idx) => {
+        const isCurrent = currentPlayingSong && currentPlayingSong.song.id === song.id;
+        const item = document.createElement("div");
+        item.className = `rounded-2xl border p-3.5 transition ${
+          isCurrent
+            ? "border-amber-400 bg-amber-400/10"
+            : "border-white/10 bg-pine-950/60"
+        }`;
+
+        item.innerHTML = `
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-amber-300">#${idx + 1}</span>
+                <span class="truncate text-sm sm:text-base font-bold text-white">${escapeHtml(song.title)}</span>
+                ${song.duration ? `<span class="shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-xs text-amber-100">${escapeHtml(song.duration)}</span>` : ""}
+              </div>
+              <p class="mt-1 truncate text-xs text-white/55">${escapeHtml(song.url)}</p>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onclick="playSong(${entry.day}, '${song.id}')"
+                class="touch-btn inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-pine-950 hover:bg-amber-300 transition"
+              >
+                <span>▶</span>
+                <span>Anhören</span>
+              </button>
+              <a
+                href="${escapeAttr(song.url)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="touch-btn inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-white/10 transition"
+                title="In neuem Tab öffnen"
+              >
+                ↗
+              </a>
+              <button
+                type="button"
+                onclick="deleteSong(${entry.day}, '${song.id}')"
+                class="touch-btn inline-flex items-center justify-center rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 transition"
+                aria-label="Lied löschen"
+                title="Lied löschen"
+              >
+                🗑
+              </button>
+            </div>
+          </div>
+        `;
+        list.appendChild(item);
+      });
+    }
+
+    function updateDayMessage(newMsg) {
+      if (activeModalDay === null) return;
+      const entry = calendarData.find((d) => d.day === activeModalDay);
+      if (!entry) return;
+      entry.message = newMsg;
+      saveToLocalStorage(false);
+    }
+
+    function handleAddSong(event) {
+      event.preventDefault();
+      if (activeModalDay === null) return;
+      const entry = calendarData.find((d) => d.day === activeModalDay);
+      if (!entry) return;
+
+      const titleInput = document.getElementById("newSongTitle");
+      const durationInput = document.getElementById("newSongDuration");
+      const urlInput = document.getElementById("newSongUrl");
+
+      const title = titleInput.value.trim();
+      const duration = durationInput.value.trim();
+      const url = urlInput.value.trim();
+
+      if (!title || !url) return;
+
+      entry.songs.push({
+        id: `${entry.day}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        duration,
+        url
+      });
+
+      titleInput.value = "";
+      durationInput.value = "";
+      urlInput.value = "";
+
+      saveToLocalStorage(false);
+      renderCalendarGrid();
+      renderModalSongs(entry);
+      showToast(`„${title}“ zu Tag ${entry.day} hinzugefügt.`);
+    }
+
+    function deleteSong(dayNum, songId) {
+      const entry = calendarData.find((d) => d.day === dayNum);
+      if (!entry) return;
+      const song = entry.songs.find((s) => s.id === songId);
+      entry.songs = entry.songs.filter((s) => s.id !== songId);
+
+      if (currentPlayingSong && currentPlayingSong.song.id === songId) {
+        stopAndHidePlayer();
+      }
+
+      saveToLocalStorage(false);
+      renderCalendarGrid();
+      if (activeModalDay === dayNum) {
+        renderModalSongs(entry);
+      }
+      showToast(`„${song ? song.title : "Lied"}“ entfernt.`);
+    }
+
+    /**
+     * Extrahiert die Google-Drive-Datei-ID aus gängigen Google-Drive-URLs.
+     */
+    function extractGoogleDriveId(url) {
+      if (!url) return null;
+      const patterns = [
+        /\/file\/d\/([a-zA-Z0-9_-]+)/,
+        /[?&]id=([a-zA-Z0-9_-]+)/,
+        /\/d\/([a-zA-Z0-9_-]+)/
+      ];
+      for (const rx of patterns) {
+        const match = url.match(rx);
+        if (match && match[1]) return match[1];
+      }
+      return null;
+    }
+
+    /**
+     * Startet die Wiedergabe eines Klavierstücks im Sticky-Mini-Player.
+     * Unterstützt direkte Audio-URLs sowie Google-Drive-Links (Direkt-Stream + Drive-Embed-Fallback).
+     */
+    function playSong(dayNum, songId) {
+      const entry = calendarData.find((d) => d.day === dayNum);
+      if (!entry) return;
+      const song = entry.songs.find((s) => s.id === songId);
+      if (!song) return;
+
+      currentPlayingSong = { day: dayNum, song };
+
+      const playerEl = document.getElementById("stickyMiniPlayer");
+      const audio = document.getElementById("audioEngine");
+      const driveEmbed = document.getElementById("driveEmbedContainer");
+      const driveIframe = document.getElementById("driveEmbedIframe");
+      const driveFallbackAnchor = document.getElementById("driveEmbedFallbackAnchor");
+
+      playerEl.classList.remove("hidden");
+      document.getElementById("playerDayBadge").textContent = `Tag ${dayNum}`;
+      document.getElementById("playerDurationBadge").textContent = song.duration ? `Dauer: ${song.duration}` : "";
+      document.getElementById("playerTrackTitle").textContent = song.title;
+      document.getElementById("playerStatusText").textContent = "Lade Audio…";
+      document.getElementById("playerExternalLink").href = song.url;
+      driveFallbackAnchor.href = song.url;
+
+      const driveId = extractGoogleDriveId(song.url);
+
+      if (driveId) {
+        // Versucht direkten Google-Drive-Stream und stellt parallel den Drive-Preview-Player bereit
+        const directStreamUrl = `https://docs.google.com/uc?export=download&id=${driveId}`;
+        const previewEmbedUrl = `https://drive.google.com/file/d/${driveId}/preview`;
+
+        driveEmbed.classList.remove("hidden");
+        driveIframe.src = previewEmbedUrl;
+
+        audio.src = directStreamUrl;
+        audio.load();
+        audio.play().then(() => {
+          document.getElementById("playerStatusText").textContent = "Wiedergabe läuft (Direkt-Stream)";
+          updatePlayPauseIcon();
+        }).catch(() => {
+          document.getElementById("playerStatusText").textContent = "Direkt-Stream blockiert – nutze Google-Drive-Vorschau unten";
+          updatePlayPauseIcon();
+        });
+      } else {
+        driveEmbed.classList.add("hidden");
+        driveIframe.src = "";
+        audio.src = song.url;
+        audio.load();
+        audio.play().then(() => {
+          document.getElementById("playerStatusText").textContent = "Wiedergabe läuft";
+          updatePlayPauseIcon();
+        }).catch(() => {
+          document.getElementById("playerStatusText").textContent = "Audio konnte nicht direkt geladen werden – bitte Link öffnen";
+          updatePlayPauseIcon();
+        });
+      }
+
+      if (activeModalDay === dayNum) {
+        renderModalSongs(entry);
+      }
+    }
+
+    function togglePlayPause() {
+      const audio = document.getElementById("audioEngine");
+      if (!audio.src) return;
+      if (audio.paused) {
+        audio.play().then(() => {
+          document.getElementById("playerStatusText").textContent = "Wiedergabe läuft";
+          updatePlayPauseIcon();
+        }).catch(() => {
+          showToast("Wiedergabe konnte nicht gestartet werden. Bitte ggf. Google-Drive-Vorschau nutzen.", true);
+        });
+      } else {
+        audio.pause();
+        document.getElementById("playerStatusText").textContent = "Pausiert";
+        updatePlayPauseIcon();
+      }
+    }
+
+    function updatePlayPauseIcon() {
+      const audio = document.getElementById("audioEngine");
+      document.getElementById("miniPlayPauseBtn").textContent = audio.paused ? "▶" : "❚❚";
+    }
+
+    function seekAudio(percent) {
+      const audio = document.getElementById("audioEngine");
+      if (!audio.duration || isNaN(audio.duration)) return;
+      audio.currentTime = (Number(percent) / 100) * audio.duration;
+    }
+
+    function stopAndHidePlayer() {
+      const audio = document.getElementById("audioEngine");
+      const driveIframe = document.getElementById("driveEmbedIframe");
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      driveIframe.src = "";
+      document.getElementById("driveEmbedContainer").classList.add("hidden");
+      document.getElementById("stickyMiniPlayer").classList.add("hidden");
+      currentPlayingSong = null;
+      if (activeModalDay !== null) {
+        const entry = calendarData.find((d) => d.day === activeModalDay);
+        if (entry) renderModalSongs(entry);
+      }
+    }
+
+    function formatSeconds(sec) {
+      if (!sec || isNaN(sec) || !isFinite(sec)) return "0:00";
+      const s = Math.floor(sec);
+      const mins = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${mins}:${rem < 10 ? "0" : ""}${rem}`;
+    }
+
+    function bindAudioEvents() {
+      const audio = document.getElementById("audioEngine");
+      audio.addEventListener("timeupdate", () => {
+        const seekBar = document.getElementById("playerSeekBar");
+        document.getElementById("playerCurrentTime").textContent = formatSeconds(audio.currentTime);
+        document.getElementById("playerTotalTime").textContent = formatSeconds(audio.duration);
+        if (audio.duration > 0) {
+          seekBar.value = String((audio.currentTime / audio.duration) * 100);
+        }
+      });
+      audio.addEventListener("play", updatePlayPauseIcon);
+      audio.addEventListener("pause", updatePlayPauseIcon);
+      audio.addEventListener("ended", () => {
+        document.getElementById("playerStatusText").textContent = "Beendet";
+        updatePlayPauseIcon();
+      });
+    }
+
+    /**
+     * Speicherung im localStorage & Export/Import/Download
+     */
+    function saveToLocalStorage(notifyUser = false) {
+      try {
+        localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(calendarData));
+        saveOpenedDays();
+        const nowTime = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+        document.getElementById("autoSaveHint").textContent = `Gespeichert (${nowTime} Uhr)`;
+        if (notifyUser) {
+          showToast("Alle Änderungen wurden im Browser zwischengespeichert.");
+        }
+      } catch (e) {
+        if (notifyUser) {
+          showToast("Speichern im Browser war nicht möglich.", true);
+        }
+      }
+    }
+
+    function saveOpenedDays() {
+      try {
+        localStorage.setItem(STORAGE_KEY_OPENED, JSON.stringify(Array.from(openedDays)));
+      } catch (e) {}
+    }
+
+    function loadSavedState() {
+      try {
+        const savedView = localStorage.getItem(STORAGE_KEY_VIEW);
+        if (savedView && ["auto", "mobile", "tablet", "desktop"].includes(savedView)) {
+          viewModeSetting = savedView;
+        }
+      } catch (e) {}
+
+      try {
+        const savedOpened = localStorage.getItem(STORAGE_KEY_OPENED);
+        if (savedOpened) {
+          const arr = JSON.parse(savedOpened);
+          if (Array.isArray(arr)) openedDays = new Set(arr);
+        }
+      } catch (e) {}
+
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_DATA);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length === 24) {
+            calendarData = parsed;
+            return;
+          }
+        }
+      } catch (e) {}
+
+      calendarData = cloneDefaultData();
+    }
+
+    function exportJson() {
+      const payload = {
+        app: "Klavier-Adventskalender 2026",
+        exportedAt: new Date().toISOString(),
+        days: calendarData
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      triggerDownload(blob, "klavier-adventskalender-2026.json");
+      showToast("JSON-Datei wurde exportiert.");
+    }
+
+    function handleJsonImport(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(String(e.target.result || ""));
+          const daysList = Array.isArray(parsed) ? parsed : parsed.days;
+          if (!Array.isArray(daysList) || daysList.length !== 24) {
+            throw new Error("Ungültige Struktur: Es werden 24 Tage erwartet.");
+          }
+          calendarData = daysList.map((d, index) => ({
+            day: Number(d.day) || index + 1,
+            message: String(d.message || ""),
+            songs: Array.isArray(d.songs) ? d.songs.map((s, sIdx) => ({
+              id: String(s.id || `${index + 1}-${sIdx + 1}`),
+              title: String(s.title || "Unbenanntes Stück"),
+              duration: String(s.duration || ""),
+              url: String(s.url || "")
+            })) : []
+          }));
+          saveToLocalStorage(false);
+          renderCalendarGrid();
+          if (activeModalDay !== null) {
+            const currentEntry = calendarData.find((d) => d.day === activeModalDay);
+            if (currentEntry) {
+              document.getElementById("dayMessageInput").value = currentEntry.message;
+              renderModalSongs(currentEntry);
+            }
+          }
+          showToast("JSON-Daten erfolgreich importiert und gespeichert.");
+        } catch (err) {
+          showToast(`Import fehlgeschlagen: ${err.message}`, true);
+        } finally {
+          event.target.value = "";
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    /**
+     * Erzeugt eine eigenständige HTML-Datei zum Teilen, in der der aktuelle Bearbeitungsstand
+     * von calendarData fest in DEFAULT_CALENDAR_DATA eingebettet ist.
+     */
+    function downloadStandaloneHtml() {
+      const serializedData = JSON.stringify(calendarData, null, 6);
+      let fullHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+
+      const startMarker = "const DEFAULT_CALENDAR_DATA = [";
+      const endMarker = "];\n\n    const STORAGE_KEY_DATA";
+      const startIdx = fullHtml.indexOf(startMarker);
+      const endIdx = fullHtml.indexOf(endMarker, startIdx);
+
+      if (startIdx !== -1 && endIdx !== -1) {
+        fullHtml =
+          fullHtml.slice(0, startIdx) +
+          "const DEFAULT_CALENDAR_DATA = " +
+          serializedData +
+          ";\n\n    const STORAGE_KEY_DATA" +
+          fullHtml.slice(endIdx + endMarker.length);
+      }
+
+      const blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" });
+      triggerDownload(blob, "klavier-adventskalender-2026-geteilt.html");
+      showToast("Fertige Kalender-HTML-Datei mit allen aktuellen Änderungen heruntergeladen!");
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, "&#39;");
+    }
+
+    window.addEventListener("resize", applyEffectiveViewMode);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && activeModalDay !== null) {
+        closeDoorModal();
+      }
+    });
+
+    document.addEventListener("DOMContentLoaded", () => {
+      loadSavedState();
+      applyEffectiveViewMode();
+      updateDateAndPreviewUI();
+      bindAudioEvents();
+      renderCalendarGrid();
+    });
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
